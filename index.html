@@ -19,6 +19,16 @@
       display: none; align-items: center; justify-content: center; z-index: 20;
     }
     .overlay.is-on { display: flex; }
+    .kk-group { border-left: 3px solid var(--line-strong); }
+    .kk-group.is-mine { border-left-color: var(--cinnabar); }
+    .kk-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .kk-head b { font-size: 17px; }
+    .kk-time { font-size: 13px; color: var(--ink-2); margin: 4px 0 8px; }
+    .kk-row { font-size: 14px; line-height: 1.6; padding: 6px 0; border-bottom: 1px solid var(--line); }
+    .kk-row:last-child { border-bottom: none; }
+    .kk-row small { color: var(--ink-3); margin-right: 6px; }
+    .kk-sub { font-size: 13px; font-weight: 700; margin: 10px 0 2px; color: var(--ink-2); }
+    .kk-more { font-size: 13px; color: var(--cinnabar); background: none; border: 0; padding: 8px 0; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -61,24 +71,36 @@
       </div>
 
       <div class="card">
-        <div class="card__title">求测时间 <small>默认当前，一般无需修改</small></div>
-        <div class="field__row">
-          <input class="input" type="date" id="queryDate" required>
-          <input class="input" type="time" id="queryTime" required>
+        <div class="card__title">求测时间</div>
+        <div class="segmented" id="queryModeSeg" role="group" aria-label="求测时间">
+          <button type="button" class="segmented__opt is-active" data-mode="birth">用出生时间</button>
+          <button type="button" class="segmented__opt" data-mode="custom">自己填</button>
         </div>
-        <div class="field" style="margin-top:10px">
-          <label class="field__label" for="queryTz">求测地时区</label>
-          <select class="input" id="queryTz"></select>
-          <p class="field__hint" id="queryBj"></p>
+        <p class="field__hint">本系统的日命数、时运数按求测时间取，求测时间一变，本命数和条文就会跟着变。选「用出生时间」，同一个生日每次排出来都一样，适合考刻对照；想按问事那一刻起数，选「自己填」。</p>
+        <div id="queryCustom" style="display:none;margin-top:10px">
+          <div class="field__row">
+            <input class="input" type="date" id="queryDate">
+            <input class="input" type="time" id="queryTime">
+          </div>
+          <div class="field" style="margin-top:10px">
+            <label class="field__label" for="queryTz">求测地时区</label>
+            <select class="input" id="queryTz"></select>
+            <p class="field__hint" id="queryBj"></p>
+          </div>
         </div>
       </div>
 
-      <button class="btn btn--primary" type="submit">开始推演</button>
+      <div class="actions">
+        <button class="btn btn--ghost" type="button" id="btnKaoke">考刻：对照选刻</button>
+        <button class="btn btn--primary" type="submit">开始推演</button>
+      </div>
       <div class="err" id="err"></div>
     </form>
 
     <div class="foot">仅供传统文化研习与娱乐，不构成任何决策依据。</div>
   </div>
+
+  <div class="app" id="kaokeView" style="display:none"></div>
 
   <div class="overlay" id="overlay">
     <div class="loading">
@@ -91,6 +113,7 @@
   <script src="js/db-data.js"></script>
   <script src="js/tieban.js"></script>
   <script src="js/tz.js"></script>
+  <script src="js/kaoke.js"></script>
   <script>
     var selectedGender = "男";
     function pad2(n) { return (n < 10 ? "0" : "") + n; }
@@ -154,6 +177,19 @@
       refreshBj();
     })();
 
+    var queryMode = "birth";
+    function setQueryMode(m) {
+      queryMode = (m === "custom") ? "custom" : "birth";
+      $("queryModeSeg").querySelectorAll(".segmented__opt").forEach(function (o) {
+        o.classList.toggle("is-active", o.dataset.mode === queryMode);
+      });
+      $("queryCustom").style.display = queryMode === "custom" ? "block" : "none";
+    }
+    $("queryModeSeg").addEventListener("click", function (e) {
+      var b = e.target.closest(".segmented__opt");
+      if (b) setQueryMode(b.dataset.mode);
+    });
+
     function restoreForm() {
       try {
         var saved = JSON.parse(localStorage.getItem("tiebanshushu_form") || "null");
@@ -170,6 +206,7 @@
         }
         // 旧版保存的时间没有时区，当时一律按北京时间处理，所以缺省为中国大陆
         setZone($("birthTz"), saved.birthTz || "Asia/Shanghai");
+        if (saved.queryMode) setQueryMode(saved.queryMode);
         if (saved.query) {
           $("queryDate").value = saved.query.year + "-" + pad2(saved.query.month) + "-" + pad2(saved.query.day);
           $("queryTime").value = pad2(saved.query.hour) + ":" + pad2(saved.query.minute);
@@ -189,38 +226,170 @@
       setTimeout(function () { e.style.display = "none"; }, 5000);
     }
 
-    var submitting = false;
-    $("mainForm").addEventListener("submit", function (e) {
-      e.preventDefault();
-      if (submitting) return;
+    // 读表单，换算成北京时间；出错返回 null
+    function readForm() {
       var birth = parseDT($("birthDate").value, $("birthTime").value);
-      var query = parseDT($("queryDate").value, $("queryTime").value);
-      if (!birth) { showErr("请填写完整的出生日期与时间"); return; }
-      if (!query) { showErr("请填写完整的求测日期与时间"); return; }
+      if (!birth) { showErr("请填写完整的出生日期与时间"); return null; }
+      var birthTz = $("birthTz").value;
+      var bConv = TZ.toBeijing(birth, birthTz);
+      var f = { gender: selectedGender, birth: birth, birthTz: birthTz, bConv: bConv, queryMode: queryMode };
+      if (queryMode === "custom") {
+        var query = parseDT($("queryDate").value, $("queryTime").value);
+        if (!query) { showErr("请填写完整的求测日期与时间"); return null; }
+        f.query = query; f.queryTz = $("queryTz").value;
+        f.qConv = TZ.toBeijing(query, f.queryTz);
+      } else {
+        // 求测时间用出生时间：结果固定，不随按按钮的时间变
+        f.query = birth; f.queryTz = birthTz; f.qConv = bConv;
+      }
+      return f;
+    }
 
+    function saveForm(f) {
+      var formData = { gender: f.gender, birth: f.birth, birthTz: f.birthTz, queryMode: f.queryMode };
+      if (f.queryMode === "custom") { formData.query = f.query; formData.queryTz = f.queryTz; }
+      try { localStorage.setItem("tiebanshushu_form", JSON.stringify(formData)); } catch (e) { /* 不可用时忽略 */ }
+    }
+
+    // 排完整结果。birthBj 可以是考刻选定那一组的时间（北京时间）
+    var submitting = false;
+    function runFull(f, birthBj, kaokeNote) {
+      if (submitting) return;
       submitting = true;
       $("overlay").classList.add("is-on");
       try {
-        var birthTz = $("birthTz").value, queryTz = $("queryTz").value;
-        var bConv = TZ.toBeijing(birth, birthTz);
-        var qConv = TZ.toBeijing(query, queryTz);
-        // 排盘一律用北京时间（固定 UTC+8）
-        var calcData = { gender: selectedGender, birth: bConv.beijing, query: qConv.beijing };
-        var res = window.calculateTieban(calcData);
+        var res = window.calculateTieban({ gender: f.gender, birth: birthBj, query: f.qConv.beijing });
         if (!res || !res.success) throw new Error((res && res.error) || "计算失败");
         res.input_local = {
-          birth: TZ.fmtDT(birth) + " " + TZ.zoneLabel(birthTz) + "，" + bConv.note,
-          query: TZ.fmtDT(query) + " " + TZ.zoneLabel(queryTz) + "，" + qConv.note
+          birth: TZ.fmtDT(f.birth) + " " + TZ.zoneLabel(f.birthTz) + "，" + f.bConv.note + (kaokeNote ? "；" + kaokeNote : ""),
+          query: f.queryMode === "custom"
+            ? TZ.fmtDT(f.query) + " " + TZ.zoneLabel(f.queryTz) + "，" + f.qConv.note
+            : "用出生时间（结果固定）"
         };
-        // 表单保存当地时间和时区，便于下次回填
-        var formData = { gender: selectedGender, birth: birth, query: query, birthTz: birthTz, queryTz: queryTz };
-        localStorage.setItem("tiebanshushu_form", JSON.stringify(formData));
-        localStorage.setItem("tiebanshushu_result", JSON.stringify(res));
-        setTimeout(function () { location.href = "result.html"; }, 120);
+        saveForm(f);
+        showFullResult(res);
       } catch (err) {
         submitting = false;
         $("overlay").classList.remove("is-on");
         showErr("排盘失败：" + (err && err.message ? err.message : err));
+      }
+    }
+
+    // RESULT-HANDOFF-START
+    function showFullResult(res) {
+      try { localStorage.setItem("tiebanshushu_result", JSON.stringify(res)); } catch (e) { /* 不可用时忽略 */ }
+      setTimeout(function () { location.href = "result.html"; }, 120);
+    }
+    // RESULT-HANDOFF-END
+
+    $("mainForm").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var f = readForm();
+      if (f) runFull(f, f.bConv.beijing, "");
+    });
+
+    // ---------- 考刻：对照选刻 ----------
+    function escHtml(t) {
+      return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
+    }
+    var kaokeState = null;
+
+    function showKaoke(show) {
+      $("kaokeView").style.display = show ? "block" : "none";
+      document.querySelector(".app").style.display = show ? "none" : "block";
+      window.scrollTo(0, 0);
+    }
+
+    function renderKaoke() {
+      var st = kaokeState, f = st.form, gs = st.groups;
+      var nowYear = new Date().getFullYear();
+      var isLocal = f.birthTz !== "Asia/Shanghai";
+      var h = '<div class="brand"><div class="brand__seal">铁</div><div><div class="brand__name">考刻：对照选刻</div>' +
+        '<div class="brand__tag">' + escHtml(TZ.fmtDT(f.birth)) + ' · ' + escHtml(TZ.zoneLabel(f.birthTz)) + '</div></div></div>';
+      h += '<div class="howto"><b>怎么用</b><br>同一个时辰按八刻各排一次，结果相同的刻并成一组，下面并排列出。' +
+        '对照每组的兄弟人数，以及流年里讲父母、兄弟姊妹、婚姻、子女的条文（标了岁数和公历年），看哪一组和你已经发生过的事对得上，就点那一组的「用这一组排」。<br>' +
+        '<b>注意</b>：本系统的数据只分「初刻生人 / 正刻生人」，所以一个时辰最多分出几组，分不到「定分」。' +
+        (st.form.queryMode === "custom" ? '你选了「自己填」求测时间，换个求测时间各组结果也会变。' : '') + '</div>';
+      gs.forEach(function (g, gi) {
+        var past = g.liuqin.filter(function (x) { return x.year && x.year <= nowYear; });
+        var future = g.liuqin.filter(function (x) { return !(x.year && x.year <= nowYear); });
+        h += '<div class="card kk-group' + (g.containsInput ? ' is-mine' : '') + '">';
+        h += '<div class="kk-head"><b>第 ' + (gi + 1) + ' 组 · ' + escHtml(g.label) + '</b>' +
+          (g.containsInput ? '<span class="chip">你填的时间在这一组</span>' : '') + '</div>';
+        h += '<div class="kk-time">' + (isLocal ? '当地 ' + escHtml(g.localRange) + ' · 北京 ' : '北京时间 ') + escHtml(g.bjRange) + '</div>';
+        h += '<div class="kk-row"><small>本命卦</small>' + (g.hexKnown ? escHtml(g.hex) : '查不到（本命条文为空）') + '</div>';
+        h += '<div class="kk-row"><small>兄弟</small>' + (g.brothers.length ? g.brothers.map(function (b) {
+          return escHtml(b.text) + ' <small>(' + escHtml(b.num) + ')</small>'; }).join('；') : '—') + '</div>';
+        h += '<div class="kk-sub">已经发生的流年（到 ' + nowYear + ' 年）</div>';
+        if (!past.length) h += '<div class="kk-row">这一组没有讲六亲的流年条文</div>';
+        past.forEach(function (x) {
+          h += '<div class="kk-row"><small>' + x.age + '岁 ' + x.year + '</small>' + escHtml(x.text) + '</div>';
+        });
+        if (future.length) {
+          h += '<button type="button" class="kk-more" data-more="' + gi + '">还有 ' + future.length + ' 条以后的 ▾</button>';
+          h += '<div id="kkFuture' + gi + '" style="display:none">';
+          future.forEach(function (x) {
+            h += '<div class="kk-row"><small>' + x.age + '岁 ' + x.year + '</small>' + escHtml(x.text) + '</div>';
+          });
+          h += '</div>';
+        }
+        h += '<div class="actions"><button type="button" class="btn btn--primary" data-pick="' + gi + '">用这一组排</button></div>';
+        h += '</div>';
+      });
+      // 父母生肖查号
+      var opts = TK.ZODIAC.map(function (z) { return '<option value="' + z + '">' + z + '</option>'; }).join("");
+      h += '<div class="card"><div class="card__title">父母生肖查号 <small>只作参考</small></div>' +
+        '<div class="field__row"><label class="field"><span class="field__label">父</span><select class="input" id="kkFather">' + opts + '</select></label>' +
+        '<label class="field"><span class="field__label">母</span><select class="input" id="kkMother">' + opts + '</select></label></div>' +
+        '<div id="kkParents" class="kk-row"></div>' +
+        '<p class="field__hint">条文库 9024–10454 号是父母生肖条文。本系统没有从刻推到这些号码的方法，所以这里只能查出号码和原文，接不到上面哪一组。</p></div>';
+      h += '<div class="actions"><button type="button" class="btn btn--ghost" id="kkBack">返回修改</button></div>';
+      h += '<div class="foot">仅供传统文化研习与娱乐，不构成任何决策依据。</div>';
+      $("kaokeView").innerHTML = h;
+
+      function lookupParents() {
+        var hits = TK.parentZodiac($("kkFather").value, $("kkMother").value);
+        $("kkParents").innerHTML = hits.length ? hits.map(function (x) {
+          return '<small>' + x.num + '</small>' + escHtml(x.text); }).join('<br>') : '条文库里没找到这一对';
+      }
+      $("kkFather").addEventListener("change", lookupParents);
+      $("kkMother").addEventListener("change", lookupParents);
+      lookupParents();
+      $("kkBack").addEventListener("click", function () { showKaoke(false); });
+    }
+
+    // 考刻页的点击（只绑定一次）
+    $("kaokeView").addEventListener("click", function (e) {
+      if (!kaokeState) return;
+      var more = e.target.closest("[data-more]");
+      if (more) {
+        var box = $("kkFuture" + more.dataset.more);
+        var open = box.style.display === "none";
+        box.style.display = open ? "block" : "none";
+        more.textContent = more.textContent.replace(open ? "▾" : "▴", open ? "▴" : "▾");
+        return;
+      }
+      var pick = e.target.closest("[data-pick]");
+      if (pick) {
+        var g = kaokeState.groups[+pick.dataset.pick];
+        showKaoke(false);
+        runFull(kaokeState.form, g.birth, "考刻选定" + g.label + "（排盘按北京时间 " + TZ.fmtDT(g.birth) + "）");
+      }
+    });
+
+    var TK = window.TiebanKaoke;
+    $("btnKaoke").addEventListener("click", function () {
+      var f = readForm();
+      if (!f) return;
+      try {
+        kaokeState = { form: f, groups: TK.groups(f.bConv.beijing, f.qConv.beijing, f.gender, f.bConv.offset) };
+        saveForm(f);
+        renderKaoke();
+        showKaoke(true);
+      } catch (err) {
+        showErr("考刻失败：" + (err && err.message ? err.message : err));
       }
     });
   </script>
