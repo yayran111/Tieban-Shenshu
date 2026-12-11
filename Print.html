@@ -135,11 +135,13 @@
       var qz = q.bazi || {};
       var rows = [
         ['性别', esc(data.gender)],
-        ['出生（公历）', esc(b.date_str)],
+        ['出生（北京时间）', esc(b.date_str)],
+        ['出生（当地时间）', esc((data.input_local || {}).birth)],
         ['农历', esc(b.lunar_str)],
         ['闰月', b.is_leap ? '是' : '否'],
         ['出生八字', [bz.year, bz.month, bz.day, bz.time].map(esc).join(' ')],
-        ['求测（公历）', esc(q.date_str)],
+        ['求测（北京时间）', esc(q.date_str)],
+        ['求测（当地时间）', esc((data.input_local || {}).query)],
         ['求测八字', [qz.year, qz.month, qz.day, qz.time].map(esc).join(' ')]
       ];
       var html = '<div class="card"><div class="card__title">输入信息</div>';

@@ -50,7 +50,13 @@
             <input class="input" type="date" id="birthDate" min="1864-01-01" max="2043-12-31" required>
             <input class="input" type="time" id="birthTime" required>
           </div>
-          <p class="field__hint">请精确到分钟——两小时分为八刻，出生落在哪一刻会直接影响推演结果。</p>
+          <p class="field__hint">请精确到分钟——两小时分为八刻，出生落在哪一刻会直接影响推演结果。填出生证上的当地钟表时间即可。</p>
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="birthTz">出生地时区</label>
+          <select class="input" id="birthTz"></select>
+          <p class="field__hint" id="birthBj"></p>
         </div>
       </div>
 
@@ -59,6 +65,11 @@
         <div class="field__row">
           <input class="input" type="date" id="queryDate" required>
           <input class="input" type="time" id="queryTime" required>
+        </div>
+        <div class="field" style="margin-top:10px">
+          <label class="field__label" for="queryTz">求测地时区</label>
+          <select class="input" id="queryTz"></select>
+          <p class="field__hint" id="queryBj"></p>
         </div>
       </div>
 
@@ -79,6 +90,7 @@
   <script src="js/lunar.js"></script>
   <script src="js/db-data.js"></script>
   <script src="js/tieban.js"></script>
+  <script src="js/tz.js"></script>
   <script>
     var selectedGender = "男";
     function pad2(n) { return (n < 10 ? "0" : "") + n; }
@@ -91,13 +103,55 @@
       this.querySelectorAll(".segmented__opt").forEach(function (o) { o.classList.toggle("is-active", o === b); });
     });
 
+    var TZ = window.TiebanTZ;
+
+    // 时区下拉：常用时区 + 本机时区（若不在列表里）
+    function fillZones(sel, def) {
+      var list = TZ.ZONES.slice();
+      var lz = TZ.localZone();
+      if (!list.some(function (z) { return z[0] === lz; })) list.push([lz, "本机时区（" + lz + "）"]);
+      sel.innerHTML = list.map(function (z) {
+        return '<option value="' + z[0] + '">' + z[1] + '</option>';
+      }).join("");
+      sel.value = def;
+    }
+
+    function setZone(sel, zone) {
+      if (!zone) return;
+      if (!Array.prototype.some.call(sel.options, function (o) { return o.value === zone; })) {
+        var o = document.createElement("option"); o.value = zone; o.textContent = zone; sel.appendChild(o);
+      }
+      sel.value = zone;
+    }
+
+    // 实时显示换算后的北京时间
+    function showBj(dateId, timeId, tzId, outId) {
+      var dt = parseDT($(dateId).value, $(timeId).value);
+      if (!dt) { $(outId).textContent = ""; return null; }
+      var r = TZ.toBeijing(dt, $(tzId).value);
+      $(outId).textContent = "按北京时间排盘：" + TZ.fmtDT(r.beijing) + "（" + r.note + "）";
+      return r;
+    }
+    function refreshBj() {
+      showBj("birthDate", "birthTime", "birthTz", "birthBj");
+      showBj("queryDate", "queryTime", "queryTz", "queryBj");
+    }
+
     (function initDefaults() {
       var now = new Date();
       $("birthDate").value = "1990-05-15";
       $("birthTime").value = "14:30";
+      // 求测时间默认取本机当前时间，时区默认本机时区，提交时换算成北京时间
       $("queryDate").value = now.getFullYear() + "-" + pad2(now.getMonth() + 1) + "-" + pad2(now.getDate());
       $("queryTime").value = pad2(now.getHours()) + ":" + pad2(now.getMinutes());
+      fillZones($("birthTz"), "Asia/Shanghai");
+      fillZones($("queryTz"), TZ.localZone());
       restoreForm();
+      ["birthDate", "birthTime", "birthTz", "queryDate", "queryTime", "queryTz"].forEach(function (id) {
+        $(id).addEventListener("change", refreshBj);
+        $(id).addEventListener("input", refreshBj);
+      });
+      refreshBj();
     })();
 
     function restoreForm() {
@@ -114,9 +168,12 @@
           $("birthDate").value = saved.birth.year + "-" + pad2(saved.birth.month) + "-" + pad2(saved.birth.day);
           $("birthTime").value = pad2(saved.birth.hour) + ":" + pad2(saved.birth.minute);
         }
+        // 旧版保存的时间没有时区，当时一律按北京时间处理，所以缺省为中国大陆
+        setZone($("birthTz"), saved.birthTz || "Asia/Shanghai");
         if (saved.query) {
           $("queryDate").value = saved.query.year + "-" + pad2(saved.query.month) + "-" + pad2(saved.query.day);
           $("queryTime").value = pad2(saved.query.hour) + ":" + pad2(saved.query.minute);
+          setZone($("queryTz"), saved.queryTz || "Asia/Shanghai");
         }
       } catch (e) { /* ignore */ }
     }
@@ -144,9 +201,19 @@
       submitting = true;
       $("overlay").classList.add("is-on");
       try {
-        var formData = { gender: selectedGender, birth: birth, query: query };
-        var res = window.calculateTieban(formData);
+        var birthTz = $("birthTz").value, queryTz = $("queryTz").value;
+        var bConv = TZ.toBeijing(birth, birthTz);
+        var qConv = TZ.toBeijing(query, queryTz);
+        // 排盘一律用北京时间（固定 UTC+8）
+        var calcData = { gender: selectedGender, birth: bConv.beijing, query: qConv.beijing };
+        var res = window.calculateTieban(calcData);
         if (!res || !res.success) throw new Error((res && res.error) || "计算失败");
+        res.input_local = {
+          birth: TZ.fmtDT(birth) + " " + TZ.zoneLabel(birthTz) + "，" + bConv.note,
+          query: TZ.fmtDT(query) + " " + TZ.zoneLabel(queryTz) + "，" + qConv.note
+        };
+        // 表单保存当地时间和时区，便于下次回填
+        var formData = { gender: selectedGender, birth: birth, query: query, birthTz: birthTz, queryTz: queryTz };
         localStorage.setItem("tiebanshushu_form", JSON.stringify(formData));
         localStorage.setItem("tiebanshushu_result", JSON.stringify(res));
         setTimeout(function () { location.href = "result.html"; }, 120);

@@ -33,7 +33,7 @@
 ```
 index.html  result.html  Print.html  favicon.svg
 css/app.css
-js/lunar.js  js/db-data.js  js/tieban.js  js/duanyu-modern.js  js/terms.js
+js/lunar.js  js/db-data.js  js/tieban.js  js/duanyu-modern.js  js/terms.js  js/tz.js
 ```
 
 同样适用于 GitHub Pages、Vercel、Netlify，或本地直接用浏览器打开 `index.html`。
@@ -71,7 +71,8 @@ python server.py          # 访问 http://127.0.0.1:8000
 │   ├── db-data.js        # 由 DB/*.csv 导出的数据（window.TIEBAN_DB）
 │   ├── tieban.js         # 核心算法（由 main.py 移植）
 │   ├── duanyu-modern.js  # 断语现代白话对照（10719 条）
-│   └── terms.js          # 排盘术语白话解释字典（window.TIEBAN_TERMS）
+│   ├── terms.js          # 排盘术语白话解释字典（window.TIEBAN_TERMS）
+│   └── tz.js             # 时区换算：当地时间（含夏令时）→ 北京时间
 ├── tools/build.js        # 发布构建：混淆 + 压缩
 ├── docs/                 # 项目文档
 │
@@ -92,6 +93,11 @@ python server.py          # 访问 http://127.0.0.1:8000
 JS 输出经逐项校验与 Python 参照实现一致（八字换算 1300+ 例、完整排盘结果 170+ 例）。
 
 ## 更新日志
+
+### v4.1（fork 修订）
+- **修正八刻对调**：旧版对子时以外的时辰把前后两小时弄反了（如 1:10 判成四刻、2:10 判成初刻），连带影响刻干数、卦名和流年取数。现改为奇数点为时辰前一小时（初刻至三刻）、偶数点为后一小时（四刻至正刻）。网页版和 Python 参照版同时修正。
+- **新增时区换算**：出生和求测各选一个时区，按浏览器自带的历史时区数据（含美国、香港等地历史夏令时，及中国 1986–1991 年夏令时）换算成固定 UTC+8 的北京时间再排盘。求测时间默认取本机时间和本机时区。夏令时切换时被跳过或重复的时间会提示核对。
+- 结果页和打印页同时显示北京时间和当地时间。
 
 ### v4.0
 - 界面**彻底重设计**为浅色「纸墨」现代 App 风（暖纸底 + 白卡片 + 朱砂点缀，系统字体），解决深色主题与移动端原生控件冲突、衬线字体安卓回退发虚等问题

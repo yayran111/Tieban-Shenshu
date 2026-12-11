@@ -53,10 +53,10 @@
   // 辅助函数（对应 main.py）
   // ============================================================
   function getEightKeFromTime(hour, minute) {
-    var minutesInKe;
-    if (hour === 23) minutesInKe = minute;
-    else if (hour === 0) minutesInKe = 60 + minute;
-    else minutesInKe = (hour % 2) * 60 + minute;
+    // 时辰从奇数点开始（子 23 点、丑 1 点、寅 3 点……亥 21 点）：
+    // 奇数点是时辰的前一小时（0-60 分），偶数点是后一小时（60-120 分）。
+    // 旧版对子时以外的时辰写成 (hour % 2) * 60，前后两小时对调了。
+    var minutesInKe = ((hour + 1) % 2) * 60 + minute;
     for (var i = 0; i < EIGHT_KE_TIME_RANGE.length; i++) {
       var r = EIGHT_KE_TIME_RANGE[i];
       if (minutesInKe >= r[1] && minutesInKe < r[2]) return r[0];

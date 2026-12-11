@@ -378,13 +378,10 @@ def get_eight_ke_from_time(dt_obj):
     
     # 将时间转换为时辰内的分钟数（0-120）
     # 子时范围：23:00-01:00，对应分钟0-120
-    if hour == 23:
-        minutes_in_ke = minute
-    elif hour == 0:
-        minutes_in_ke = 60 + minute
-    else:
-        # 其他时辰，直接计算该小时内的分钟 + 60分钟
-        minutes_in_ke = (hour % 2) * 60 + minute
+    # 时辰从奇数点开始（子 23 点、丑 1 点、寅 3 点……亥 21 点）：
+    # 奇数点是时辰的前一小时（0-60 分），偶数点是后一小时（60-120 分）。
+    # 旧版对子时以外的时辰写成 (hour % 2) * 60，前后两小时对调了。
+    minutes_in_ke = ((hour + 1) % 2) * 60 + minute
     
     # 根据分钟查找对应的刻别
     for ke_name, (start, end) in EIGHT_KE_TIME_RANGE.items():
