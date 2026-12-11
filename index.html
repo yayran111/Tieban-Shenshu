@@ -320,8 +320,8 @@
           (g.containsInput ? '<span class="chip">你填的时间在这一组</span>' : '') + '</div>';
         h += '<div class="kk-time">' + (isLocal ? '当地 ' + escHtml(g.localRange) + ' · 北京 ' : '北京时间 ') + escHtml(g.bjRange) + '</div>';
         h += '<div class="kk-row"><small>本命卦</small>' + (g.hexKnown ? escHtml(g.hex) : '查不到（本命条文为空）') + '</div>';
-        h += '<div class="kk-row"><small>兄弟</small>' + (g.brothers.length ? g.brothers.map(function (b) {
-          return escHtml(b.text) + ' <small>(' + escHtml(b.num) + ')</small>'; }).join('；') : '—') + '</div>';
+        h += '<div class="kk-row"><small>兄弟人数（只算兄弟，不含姊妹）</small>' + (g.brothers.length ? g.brothers.map(function (b) {
+          return escHtml(b.text) + ' <small>(' + escHtml(b.num) + ')</small>'; }).join('；') : '这一组没有讲兄弟人数的条文') + '</div>';
         h += '<div class="kk-sub">已经发生的流年（到 ' + nowYear + ' 年）</div>';
         if (!past.length) h += '<div class="kk-row">这一组没有讲六亲的流年条文</div>';
         past.forEach(function (x) {
@@ -339,8 +339,9 @@
         h += '</div>';
       });
       // 父母生肖查号
-      var opts = TK.ZODIAC.map(function (z) { return '<option value="' + z + '">' + z + '</option>'; }).join("");
-      h += '<div class="card"><div class="card__title">父母生肖查号 <small>只作参考</small></div>' +
+      var opts = '<option value="">请选择</option>' + TK.ZODIAC.map(function (z) { return '<option value="' + z + '">' + z + '</option>'; }).join("");
+      h += '<div class="card"><div class="card__title">父母生肖条文查询 <small>不是排盘结果</small></div>' +
+        '<p class="field__hint">这里按你自己选的父母生肖，查条文库里对应条文的原文，不是程序算出来的你父母的生肖。</p>' +
         '<div class="field__row"><label class="field"><span class="field__label">父</span><select class="input" id="kkFather">' + opts + '</select></label>' +
         '<label class="field"><span class="field__label">母</span><select class="input" id="kkMother">' + opts + '</select></label></div>' +
         '<div id="kkParents" class="kk-row"></div>' +
@@ -350,7 +351,9 @@
       $("kaokeView").innerHTML = h;
 
       function lookupParents() {
-        var hits = TK.parentZodiac($("kkFather").value, $("kkMother").value);
+        var fa = $("kkFather").value, mo = $("kkMother").value;
+        if (!fa || !mo) { $("kkParents").textContent = "选好父、母的生肖后显示条文"; return; }
+        var hits = TK.parentZodiac(fa, mo);
         $("kkParents").innerHTML = hits.length ? hits.map(function (x) {
           return '<small>' + x.num + '</small>' + escHtml(x.text); }).join('<br>') : '条文库里没找到这一对';
       }

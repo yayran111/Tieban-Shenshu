@@ -70,10 +70,15 @@
     return items;
   }
 
+  // 「兄弟个数」偏移查到的条文里混有不讲人数的（如「虽有手足全，即如陌路人」、诗句），
+  // 只保留明确讲兄弟人数的条文；条文库的兄弟与姊妹是分开的条文，这里不含姊妹。
+  var BROTHER_COUNT_RE = /(兄弟|弟兄|兄妹)[一二三四五六七八九十两0-9]+人|无兄弟|独自一个/;
   function brothers(res) {
     var td = (res && res.result && res.result.tbl_data) || {};
     var list = (td.duanyus || {})["兄弟个数"] || [];
-    return list.map(function (x) { return { num: x.fortune, text: x.duanyu }; });
+    return list.filter(function (x) {
+      return x.duanyu && x.duanyu !== "未找到断语" && BROTHER_COUNT_RE.test(x.duanyu);
+    }).map(function (x) { return { num: x.fortune, text: x.duanyu }; });
   }
 
   // 把八刻按结果分组；同组的刻排出的本命卦、本命条文和流年校正后条文都相同
